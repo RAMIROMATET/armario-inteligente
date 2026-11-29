@@ -1,0 +1,113 @@
+import 'package:drift/drift.dart';
+
+import '../../domain/models/enums.dart';
+
+/// Convierte el conjunto de estaciones en una máscara de bits entera.
+class EstacionesConvertidor extends TypeConverter<Set<Estacion>, int> {
+  const EstacionesConvertidor();
+
+  @override
+  Set<Estacion> fromSql(int desdeDb) => {
+        for (final e in Estacion.values)
+          if ((desdeDb >> e.index) & 1 == 1) e,
+      };
+
+  @override
+  int toSql(Set<Estacion> valor) =>
+      valor.fold(0, (acc, e) => acc | (1 << e.index));
+}
+
+/// Ficha completa de un artículo del armario.
+@DataClassName('Prenda')
+class Items extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get nombre => text().withLength(min: 1, max: 150)();
+  IntColumn get categoria => intEnum<Categoria>()();
+  TextColumn get subcategoria => text().withDefault(const Constant(''))();
+
+  /// Color principal en formato '#RRGGBB'.
+  TextColumn get colorPrincipal => text()();
+
+  /// Colores secundarios separados por comas ('#RRGGBB,#RRGGBB').
+  TextColumn get coloresSecundarios => text().withDefault(const Constant(''))();
+
+  /// Máscara de bits de [Estacion]; por defecto, todas las estaciones.
+  IntColumn get estaciones =>
+      integer().map(const EstacionesConvertidor()).withDefault(const Constant(15))();
+
+  /// Rango de temperatura cómodo de uso (°C). Nulo = sin límite definido.
+  RealColumn get tempMin => real().nullable()();
+  RealColumn get tempMax => real().nullable()();
+
+  IntColumn get estilo =>
+      intEnum<Estilo>().withDefault(const Constant(0))(); // 0 = casual
+
+  /// Formalidad de 1 (muy informal) a 5 (muy formal).
+  IntColumn get formalidad => integer().withDefault(const Constant(2))();
+
+  TextColumn get material => text().nullable()();
+
+  IntColumn get disponibilidad =>
+      intEnum<Disponibilidad>().withDefault(const Constant(0))();
+
+  /// Ruta de la fotografía optimizada y de la miniatura.
+  TextColumn get fotoPath => text().nullable()();
+  TextColumn get thumbPath => text().nullable()();
+
+  DateTimeColumn get fechaAlta => dateTime().withDefault(currentDateAndTime)();
+  IntColumn get vecesUsado => integer().withDefault(const Constant(0))();
+  DateTimeColumn get ultimoUso => dateTime().nullable()();
+}
+
+/// Un outfit: conjunto de prendas usado o planificado para una fecha.
+@DataClassName('Conjunto')
+class Outfits extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// Fecha de uso real o fecha planificada.
+  DateTimeColumn get fecha => dateTime()();
+  BoolColumn get aceptado => boolean().withDefault(const Constant(false))();
+  BoolColumn get planificado => boolean().withDefault(const Constant(false))();
+
+  IntColumn get ocasion =>
+      intEnum<Ocasion>().withDefault(const Constant(0))(); // 0 = normal
+
+  /// Condiciones meteorológicas del día en que se usó.
+  RealColumn get tempReal => real().nullable()();
+  RealColumn get sensacion => real().nullable()();
+  TextColumn get condicion => text().withDefault(const Constant(''))();
+
+  TextColumn get nota => text().withDefault(const Constant(''))();
+}
+
+/// Relación entre outfits y prendas, con el rol de cada prenda.
+@DataClassName('ItemDeConjunto')
+class OutfitItems extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get conjuntoId => integer().references(Outfits, #id)();
+  IntColumn get prendaId => integer().references(Items, #id)();
+  IntColumn get rol => intEnum<Rol>()();
+}
+
+/// Ajustes clave-valor de la aplicación (ubicación, IA, preferencias…).
+class Ajustes extends Table {
+  TextColumn get clave => text()();
+  TextColumn get valor => text()();
+
+  @override
+  Set<Column> get primaryKey => {clave};
+}
+
+/// Última previsión meteorológica descargada, para usar sin conexión.
+@DataClassName('RegistroMeteo')
+class MeteoCache extends Table {
+  TextColumn get clave => text()();
+  TextColumn get datos => text()(); // JSON tal cual de Open-Meteo
+  DateTimeColumn get actualizado => dateTime()();
+  RealColumn get latitud => real()();
+  RealColumn get longitud => real()();
+  TextColumn get lugar => text()();
+
+  @override
+  Set<Column> get primaryKey => {clave};
+}

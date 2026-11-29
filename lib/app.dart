@@ -1,0 +1,31 @@
+import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
+import 'package:material_ui/material_ui.dart';
+
+import 'core/theme/app_theme.dart';
+import 'ui/screens/root_shell.dart';
+
+/// Raíz de la aplicación: tema en español y navegación principal.
+class TevistoApp extends StatelessWidget {
+  const TevistoApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Armario Inteligente',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.clara,
+      darkTheme: AppTheme.oscura,
+      themeMode: ThemeMode.system,
+      locale: const Locale('es', 'ES'),
+      localizationsDelegates: [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: const [Locale('es'), Locale('es_ES')],
+      home: const RootShell(),
+    );
+  }
+}

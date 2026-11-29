@@ -1,0 +1,269 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:table_calendar/table_calendar.dart';
+
+import '../../data/repositories/outfit_repository.dart';
+import '../../data/services/meteo_service.dart';
+import '../../domain/models/enums.dart';
+import '../../domain/outfit/motor_outfits.dart';
+import '../../providers/app_providers.dart';
+import '../../providers/meteo_providers.dart';
+import '../../providers/outfit_diario_providers.dart';
+import '../widgets/tarjeta_outfit.dart';
+
+/// Calendario mensual y semanal con los outfits utilizados y planificados.
+class CalendarioScreen extends ConsumerStatefulWidget {
+  const CalendarioScreen({super.key});
+
+  @override
+  ConsumerState<CalendarioScreen> createState() => _CalendarioScreenState();
+}
+
+class _CalendarioScreenState extends ConsumerState<CalendarioScreen> {
+  DateTime _diaSeleccionado = DateTime.now();
+  bool _planificando = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final historial = ref.watch(historialProvider);
+    final planificados = ref.watch(planificadosProvider);
+
+    return historial.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Center(child: Text('No se pudo cargar: $e')),
+      data: (usados) {
+        final planificadosLista = planificados.value ?? const [];
+        final porDia = <DateTime, List<ConjuntoDeDia>>{};
+        void anadir(ConjuntoDeDia c) {
+          final clave = DateTime(
+              c.conjunto.conjunto.fecha.year,
+              c.conjunto.conjunto.fecha.month,
+              c.conjunto.conjunto.fecha.day);
+          porDia.putIfAbsent(clave, () => []).add(c);
+        }
+
+        for (final u in usados) {
+          anadir(ConjuntoDeDia(conjunto: u, planificado: false));
+        }
+        for (final p in planificadosLista) {
+          anadir(ConjuntoDeDia(conjunto: p, planificado: true));
+        }
+
+        final claveSeleccionada = DateTime(
+            _diaSeleccionado.year, _diaSeleccionado.month, _diaSeleccionado.day);
+        final delDia = porDia[claveSeleccionada] ?? const <ConjuntoDeDia>[];
+
+        return Column(
+          children: [
+            Card(
+              margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: TableCalendar<ConjuntoDeDia>(
+                locale: 'es_ES',
+                firstDay: DateTime.now().subtract(const Duration(days: 730)),
+                lastDay: DateTime.now().add(const Duration(days: 365)),
+                focusedDay: _diaSeleccionado,
+                selectedDayPredicate: (d) =>
+                    DateTime(d.year, d.month, d.day) == claveSeleccionada,
+                onDaySelected: (seleccionado, enfocado) =>
+                    setState(() => _diaSeleccionado = seleccionado),
+                eventLoader: (d) =>
+                    porDia[DateTime(d.year, d.month, d.day)] ??
+                    const <ConjuntoDeDia>[],
+                calendarFormat: CalendarFormat.month,
+                onFormatChanged: (_) {},
+                availableGestures: AvailableGestures.all,
+                headerStyle: const HeaderStyle(
+                    formatButtonVisible: true, titleCentered: true),
+                calendarStyle: CalendarStyle(
+                  todayDecoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.primaryContainer,
+                    shape: BoxShape.circle,
+                  ),
+                  selectedDecoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.primary,
+                    shape: BoxShape.circle,
+                  ),
+                  markerSize: 6,
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(12),
+                children: [
+                  Text(
+                    DateFormat('EEEE, d \'de\' MMMM', 'es')
+                        .format(claveSeleccionada),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w600, fontSize: 15),
+                  ),
+                  const SizedBox(height: 8),
+                  if (_planificando)
+                    const Card(
+                      child: Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                    )
+                  else if (delDia.isEmpty) ...[
+                    if (claveSeleccionada.isAfter(DateTime.now()))
+                      Center(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _planificar(claveSeleccionada),
+                          icon: const Icon(Icons.event_available),
+                          label: const Text('Planificar outfit para este día'),
+                        ),
+                      )
+                    else
+                      const Center(
+                        child: Text('Sin outfit registrado este día.'),
+                      ),
+                  ] else
+                    for (final c in delDia) _detalle(context, ref, c),
+                  const SizedBox(height: 24),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _detalle(BuildContext context, WidgetRef ref, ConjuntoDeDia c) {
+    final conjunto = c.conjunto;
+    final formato = DateFormat('HH:mm');
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  c.planificado ? Icons.event_outlined : Icons.check_circle,
+                  size: 18,
+                  color: c.planificado
+                      ? Theme.of(context).colorScheme.secondary
+                      : Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  c.planificado ? 'Planificado' : 'Utilizado',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const Spacer(),
+                Text(
+                  formato.format(conjunto.conjunto.fecha),
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  onPressed: () async {
+                    await ref
+                        .read(outfitRepoProvider)
+                        .eliminar(conjunto.conjunto.id);
+                    ref.invalidate(historialProvider);
+                    ref.invalidate(planificadosProvider);
+                  },
+                ),
+              ],
+            ),
+            if (conjunto.conjunto.condicion.isNotEmpty)
+              Text(conjunto.conjunto.condicion,
+                  style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 8),
+            TarjetaOutfit(porRol: conjunto.porRol),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Planifica un outfit nuevo para una fecha futura.
+  Future<void> _planificar(DateTime fecha) async {
+    setState(() => _planificando = true);
+    try {
+      final itemRepo = ref.read(itemRepoProvider);
+      final outfitRepo = ref.read(outfitRepoProvider);
+      final ajustes = ref.read(ajustesRepoProvider);
+
+      final disponibles = await itemRepo.disponibles();
+      final dias = await ajustes.diasSinRepetir();
+      final ahora = DateTime.now();
+      final recientes = (await outfitRepo
+              .usadosEntre(ahora.subtract(Duration(days: dias)), ahora))
+          .map((c) => c.idsPrendas)
+          .toList();
+
+      // Si la fecha está dentro de la previsión de 7 días, usar esos datos.
+      final meteo = ref.read(previsionProvider).value?.datos;
+      final diasDeDiferencia = fecha.difference(ahora).inDays;
+      final previsionDia = (meteo != null && diasDeDiferencia < meteo.dias.length)
+          ? meteo.dias[diasDeDiferencia]
+          : null;
+
+      final contexto = previsionDia != null
+          ? ContextoDia(
+              fecha: fecha,
+              tempActual: previsionDia.tempMax,
+              tempMin: previsionDia.tempMin,
+              tempMax: previsionDia.tempMax,
+              sensacion: previsionDia.tempMax,
+              probLluvia: previsionDia.probLluvia,
+              viento: meteo!.actual.viento,
+              ocasion: Ocasion.normal,
+            )
+          : ContextoDia.estacional(fecha, Ocasion.normal);
+
+      final sugerido = MotorOutfits().generar(
+        disponibles: disponibles,
+        contexto: contexto,
+        diasSinRepetir: dias,
+        combinacionesRecientes: recientes,
+      );
+      if (sugerido == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+                content: Text(
+                    'No hay prendas suficientes para planificar un outfit.')),
+          );
+        }
+        return;
+      }
+
+      await outfitRepo.crear(
+        fecha: DateTime(fecha.year, fecha.month, fecha.day, 9),
+        planificado: true,
+        ocasion: Ocasion.normal,
+        condicion: MeteoService.descripcionCodigo(previsionDia?.codigo ?? 0),
+        prendasPorRol: sugerido.porRol
+            .map((rol, lista) => MapEntry(rol, lista.map((p) => p.id).toList())),
+      );
+      ref.invalidate(planificadosProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content: Text(
+                  'Outfit planificado para el ${DateFormat('d MMM', 'es').format(fecha)}.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _planificando = false);
+    }
+  }
+}
+
+/// Envoltorio para distinguir usados de planificados en el calendario.
+class ConjuntoDeDia {
+  const ConjuntoDeDia({required this.conjunto, required this.planificado});
+
+  final ConjuntoConPrendas conjunto;
+  final bool planificado;
+}
