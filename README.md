@@ -106,6 +106,14 @@ flutter build windows --release
 # Resultado: build\windows\x64\runner\Release\ (carpeta completa)
 ```
 
+### Firma y actualizaciones (importante)
+
+Los APK de publicación se firman con la keystore propia del proyecto
+(`android/key/`, **no incluida en Git**). Gracias a eso, instalar un APK
+nuevo encima del actual **conserva todos los datos del móvil**. Para compilar
+desde otro ordenador, lee **[FIRMA-ACTUALIZACIONES.md](FIRMA-ACTUALIZACIONES.md)**:
+necesitarás copiar la carpeta `android/key/` desde tu copia de seguridad.
+
 ### Instalar el APK en un teléfono Android
 
 1. Copia `dist\ArmarioInteligente.apk` al teléfono (cable USB, correo…).
